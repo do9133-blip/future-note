@@ -92,7 +92,8 @@ function build_(b, s) {
   b.clear();
   b.setMarginTop(48).setMarginBottom(48).setMarginLeft(54).setMarginRight(54);
   const first = b.getParagraphs()[0];
-  first.setText(p.name || '이름').setHeading(H.TITLE);
+  first.setText(p.name || '이름');
+  first.setHeading(H.TITLE);
   const para = (t, h) => { const x = b.appendParagraph(t); if (h) x.setHeading(h); return x; };
   const labeled = (label, t) => {
     if (!t) return;
