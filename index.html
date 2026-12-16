@@ -45,6 +45,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 .top{padding-block:28px 0;border-bottom:1px solid var(--line);background:var(--surface)}
 .top .eyebrow{font-size:12px;letter-spacing:.12em;color:var(--muted);font-weight:600}
 .top h1{font-family:var(--display);font-weight:800;font-size:clamp(28px,4vw,40px);line-height:1.2;margin-top:6px}
+.top h1 .who{color:var(--accent)}
 .top p.lead{color:var(--muted);margin:8px 0 0;max-width:60ch}
 .tabs{display:flex;gap:4px;margin-top:22px;overflow-x:auto}
 .tab{appearance:none;border:0;background:none;padding:10px 16px 12px;border-bottom:3px solid transparent;cursor:pointer;color:var(--muted);font-weight:600;white-space:nowrap;display:flex;gap:8px;align-items:baseline}
@@ -196,7 +197,7 @@ th{font-size:12px;color:var(--muted);font-weight:600}
 <header class="top">
   <div class="wrap">
     <div class="eyebrow">교육생 미래 설계 워크숍</div>
-    <h1>미래 설계 노트</h1>
+    <h1>미래 설계 노트<span class="who" id="who"></span></h1>
     <p class="lead">만다라트로 목표를 쪼개고, 포트폴리오로 증명합니다. 쓰는 내용은 이 브라우저에 자동 저장됩니다.</p>
     <nav class="tabs" role="tablist">
       <button class="tab" role="tab" id="tab-mandalart" data-tab="mandalart"><span class="n">1</span>만다라트</button>
@@ -282,7 +283,7 @@ th{font-size:12px;color:var(--muted);font-weight:600}
     <div class="submit-box no-print" id="submit-box">
       <div>
         <b>운영자에게 제출</b>
-        <p id="submit-msg">제출하면 이름·과정·연락처와 만다라트·포트폴리오 내용이 과정 운영자의 구글 시트로 전달됩니다. 고친 뒤 다시 제출하면 최신 내용으로 바뀝니다.</p>
+        <p id="submit-msg">제출하면 이름·과정·연락처와 만다라트·포트폴리오 내용이 과정 운영자에게 전달되고, "미래설계노트-내 이름" 문서로 저장됩니다. 고친 뒤 다시 제출하면 최신 내용으로 바뀝니다.</p>
       </div>
       <button class="btn primary" id="btn-submit" type="button">운영자에게 제출</button>
     </div>
@@ -478,7 +479,8 @@ function pProgress(){
   $('#p-progress').innerHTML=`<div class="label">채운 정도</div><div class="meter"><i style="width:${Math.round(done/all*100)}%"></i></div>`+items.map(x=>`<div class="prow"><span>${x[0]}</span><span>${Math.min(x[1],x[2])} / ${x[2]}</span></div>`).join('');
 }
 const form=$('#pf-form');
-form.addEventListener('input',e=>{ const el=e.target.closest('[data-k]'); if(!el) return; set(state,el.dataset.k,el.value); pProgress(); save(); });
+form.addEventListener('input',e=>{ const el=e.target.closest('[data-k]'); if(!el) return; set(state,el.dataset.k,el.value); if(el.dataset.k==='pf.name') nameTitle(); pProgress(); save(); });
+function nameTitle(){ const n=(state.pf.name||'').trim(); document.title=n?`미래 설계 노트 · ${n}`:'미래 설계 노트'; $('#who').textContent=n?' · '+n:''; }
 form.addEventListener('click',e=>{
   const a=e.target.closest('[data-add]'), d=e.target.closest('[data-del]');
   if(a){ const k=a.dataset.add; state.pf[k].push(LISTS[k].blank()); form.querySelector(`[data-list="${k}"]`).innerHTML=listHTML(k); save(); pProgress(); }
@@ -537,7 +539,7 @@ function show(t){ if(!TABS.includes(t)) t='mandalart';
 document.querySelector('.tabs').addEventListener('click',e=>{ const b=e.target.closest('[data-tab]'); if(!b) return; if(location.hash!=='#'+b.dataset.tab) location.hash=b.dataset.tab; else show(b.dataset.tab); });
 window.addEventListener('hashchange',()=>show(location.hash.slice(1)));
 
-function renderAll(){ renderMandal(); renderPF(); renderChecks(); $('#banner').hidden=!state.isExample; show(location.hash.slice(1)); }
+function renderAll(){ renderMandal(); renderPF(); renderChecks(); nameTitle(); $('#banner').hidden=!state.isExample; show(location.hash.slice(1)); }
 function armed(btn,label,fn){ if(!btn.classList.contains('armed')){ const o=btn.textContent; btn.classList.add('armed'); btn.textContent=label; btn._t=setTimeout(()=>{btn.classList.remove('armed');btn.textContent=o;},3000); return; } clearTimeout(btn._t); btn.classList.remove('armed'); fn(); }
 $('#btn-clear').addEventListener('click',e=>armed(e.currentTarget,'한 번 더 누르면 모두 지웁니다',()=>{ e.currentTarget.textContent='모두 비우기'; state=blank(); renderAll(); save(); }));
 $('#btn-example').addEventListener('click',e=>armed(e.currentTarget,'지금 내용을 예시로 바꿀까요? 한 번 더',()=>{ e.currentTarget.textContent='예시 불러오기'; state=example(); renderAll(); save(); }));

@@ -1,0 +1,174 @@
+/* 미래 설계 노트 — 제출 받기 (구글 시트에 붙은 Apps Script) */
+const SHEET = '제출';
+const FOLDER = '미래설계노트 제출';
+const HEAD = ['제출ID','최종 제출','이름','과정·기수','희망 직무','이메일','깃허브·블로그','핵심 목표','세부 목표',
+  '만다라트 채운 칸(73칸 중)','프로젝트 수','제출 횟수','결과물 문서','포트폴리오 전문','원본(JSON)'];
+const HUE = [214,162,34,276,352,98,190,318];
+const POS = [0,1,2,3,5,6,7,8];
+
+function setup() {
+  getSheet_();
+  getFolder_();
+  return '준비 완료';
+}
+
+function doGet() {
+  return ContentService.createTextOutput('미래 설계 노트 제출 주소가 작동 중입니다.');
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const d = JSON.parse(e.postData.contents);
+    const sh = getSheet_();
+    const last = sh.getLastRow();
+    const ids = last > 1 ? sh.getRange(2, 1, last - 1, 1).getValues().flat() : [];
+    const i = ids.indexOf(d.sid);
+    const rowNo = i >= 0 ? i + 2 : 0;
+    const count = rowNo ? Number(sh.getRange(rowNo, 12).getValue() || 0) + 1 : 1;
+    const oldUrl = rowNo ? String(sh.getRange(rowNo, 13).getValue() || '') : '';
+    let docUrl = '';
+    try { docUrl = saveDoc_(d, oldUrl); } catch (err) { docUrl = '문서 만들기 실패: ' + err.message; }
+    const row = [d.sid, new Date(), d.name, d.group, d.role, d.email, d.link, d.goal, d.subs,
+      d.mandalCount, d.projects, count, docUrl, String(d.text || '').slice(0, 49000), String(d.json || '').slice(0, 49000)];
+    const safe = row.map(v => (typeof v === 'string' && /^[=+\-@]/.test(v)) ? "'" + v : v);
+    if (rowNo) sh.getRange(rowNo, 1, 1, safe.length).setValues([safe]);
+    else sh.appendRow(safe);
+    return ContentService.createTextOutput('ok');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET, 0);
+    sh.appendRow(HEAD);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, HEAD.length).setFontWeight('bold').setBackground('#e8edf7');
+  }
+  return sh;
+}
+
+function getFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  const f = DriveApp.createFolder(FOLDER);
+  props.setProperty('FOLDER_ID', f.getId());
+  return f;
+}
+
+function saveDoc_(d, oldUrl) {
+  const s = JSON.parse(d.json);
+  const name = String(s.pf.name || '이름없음').trim().replace(/[\\\/:*?"<>|]/g, '');
+  const today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  let doc = null;
+  if (/^https:/.test(oldUrl)) { try { doc = DocumentApp.openByUrl(oldUrl); } catch (e) { doc = null; } }
+  if (doc) {
+    const m = doc.getName().match(/^\d{4}-\d{2}-\d{2}/);
+    doc.setName((m ? m[0] : today) + '-미래설계노트-' + name);
+  } else {
+    doc = DocumentApp.create(today + '-미래설계노트-' + name);
+    DriveApp.getFileById(doc.getId()).moveTo(getFolder_());
+  }
+  build_(doc.getBody(), s);
+  doc.saveAndClose();
+  return doc.getUrl();
+}
+
+function hsl_(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+
+function build_(b, s) {
+  const H = DocumentApp.ParagraphHeading, p = s.pf, m = s.mandal, GREY = '#5a6579';
+  b.clear();
+  b.setMarginTop(48).setMarginBottom(48).setMarginLeft(54).setMarginRight(54);
+  const first = b.getParagraphs()[0];
+  first.setText(p.name || '이름').setHeading(H.TITLE);
+  const para = (t, h) => { const x = b.appendParagraph(t); if (h) x.setHeading(h); return x; };
+  const labeled = (label, t) => {
+    if (!t) return;
+    const x = b.appendParagraph(label + '   ' + t);
+    x.editAsText().setBold(0, label.length - 1, true).setForegroundColor(0, label.length - 1, GREY);
+  };
+  const table = (rows, header) => {
+    const t = b.appendTable(rows);
+    t.setBorderColor('#d8dee9');
+    if (header) for (let c = 0; c < rows[0].length; c++) t.getCell(0, c).editAsText().setBold(true).setForegroundColor(GREY);
+    return t;
+  };
+  const sub = [p.group, p.role].filter(String).join(' · ');
+  if (sub) para(sub, H.SUBTITLE);
+  const contact = [p.email, p.link].filter(String).join('   |   ');
+  if (contact) para(contact).editAsText().setForegroundColor(GREY);
+  if (p.intro) para(p.intro).editAsText().setBold(true).setFontSize(13);
+
+  const v = p.vision || {};
+  if (m.goal || v.y1 || v.y3 || v.y5) {
+    para('목표', H.HEADING2);
+    labeled('핵심 목표', m.goal); labeled('1년 뒤', v.y1); labeled('3년 뒤', v.y3); labeled('5년 뒤', v.y5);
+  }
+  const st = (p.strengths || []).filter(x => x.t);
+  if (st.length) {
+    para('핵심 강점', H.HEADING2);
+    st.forEach(x => {
+      const li = b.appendListItem(x.t + (x.e ? ' — ' + x.e : ''));
+      li.setGlyphType(DocumentApp.GlyphType.BULLET);
+      li.editAsText().setBold(0, x.t.length - 1, true);
+    });
+  }
+  const sk = (p.skills || []).filter(x => x.n);
+  if (sk.length) { para('기술 스택', H.HEADING2); table([['기술', '수준', '써 본 곳']].concat(sk.map(x => [x.n, x.lv || '', x.u || ''])), true); }
+  const pj = (p.projects || []).filter(x => x.title);
+  if (pj.length) {
+    para('프로젝트', H.HEADING2);
+    pj.forEach(x => {
+      para(x.title + (x.period ? '  (' + x.period + ')' : ''), H.HEADING3);
+      const meta = [x.team, x.stack].filter(String).join(' · ');
+      if (meta) para(meta).editAsText().setForegroundColor(GREY);
+      labeled('상황·과제', x.s); labeled('내가 한 일', x.a); labeled('결과', x.r); labeled('배운 점', x.learn); labeled('링크', x.url);
+    });
+  }
+  const ce = (p.certs || []).filter(x => x.n);
+  if (ce.length) { para('자격 · 교육', H.HEADING2); table([['자격·교육', '기관', '취득일·기간']].concat(ce.map(x => [x.n, x.o || '', x.d || ''])), true); }
+  const ac = (p.acts || []).filter(x => x.n);
+  if (ac.length) { para('활동 · 경험', H.HEADING2); table([['활동', '기간', '내용']].concat(ac.map(x => [x.n, x.p || '', x.d || ''])), true); }
+
+  if (m.goal || (m.subs || []).some(String)) {
+    b.appendPageBreak();
+    para('나의 만다라트', H.HEADING2);
+    const rows = [], colors = [];
+    for (let r = 0; r < 9; r++) {
+      const row = [], crow = [];
+      for (let c = 0; c < 9; c++) {
+        const blk = Math.floor(r / 3) * 3 + Math.floor(c / 3), q = (r % 3) * 3 + (c % 3);
+        let t, col;
+        if (blk === 4 && q === 4) { t = m.goal; col = '#ffd94a'; }
+        else if (blk === 4) { const k = POS.indexOf(q); t = m.subs[k]; col = hsl_(HUE[k], 72, 85); }
+        else if (q === 4) { const k = POS.indexOf(blk); t = m.subs[k]; col = hsl_(HUE[k], 72, 85); }
+        else { const k = POS.indexOf(blk); t = m.tasks[k][POS.indexOf(q)]; col = hsl_(HUE[k], 72, 96); }
+        row.push(String(t || '')); crow.push([col, q === 4]);
+      }
+      rows.push(row); colors.push(crow);
+    }
+    const t = b.appendTable(rows);
+    t.setBorderColor('#ffffff').setBorderWidth(2);
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+      const cell = t.getCell(r, c);
+      cell.setBackgroundColor(colors[r][c][0]).setPaddingTop(3).setPaddingBottom(3).setPaddingLeft(2).setPaddingRight(2)
+        .setVerticalAlignment(DocumentApp.VerticalAlignment.CENTER);
+      const pr = cell.getChild(0).asParagraph();
+      pr.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+      const tx = pr.editAsText();
+      if (tx.getText().length) { tx.setFontSize(7); if (colors[r][c][1]) tx.setBold(true); }
+    }
+  }
+}
