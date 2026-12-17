@@ -1,8 +1,10 @@
 /* 미래 설계 노트 — 제출 받기 (구글 시트에 붙은 Apps Script) */
 const SHEET = '제출';
 const FOLDER = '미래설계노트 제출';
+const PAGE = 'https://do9133-blip.github.io/future-note/';
+const VIEW_COL = 16;
 const HEAD = ['제출ID','최종 제출','이름','과정·기수','희망 직무','이메일','깃허브·블로그','핵심 목표','세부 목표',
-  '만다라트 채운 칸(73칸 중)','프로젝트 수','제출 횟수','결과물 문서','포트폴리오 전문','원본(JSON)'];
+  '만다라트 채운 칸(73칸 중)','프로젝트 수','제출 횟수','결과물 문서','포트폴리오 전문','원본(JSON)','웹페이지로 보기'];
 const HUE = [214,162,34,276,352,98,190,318];
 const POS = [0,1,2,3,5,6,7,8];
 
@@ -12,8 +14,50 @@ function setup() {
   return '준비 완료';
 }
 
-function doGet() {
+function doGet(e) {
+  const q = (e && e.parameter) || {};
+  if (q.view) return viewData_(q.view, q.key);
+  upgrade_();
   return ContentService.createTextOutput('미래 설계 노트 제출 주소가 작동 중입니다.');
+}
+
+/* 운영자 보기: 시트의 '웹페이지로 보기' 링크(비밀 열쇠 포함)로만 열린다 */
+function viewData_(sid, key) {
+  const out = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  if (!key || key !== viewKey_()) return out({ ok: false, error: 'key' });
+  const sh = getSheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return out({ ok: false, error: 'none' });
+  const r = sh.getRange(2, 1, last - 1, 15).getValues().find(x => x[0] === sid);
+  if (!r) return out({ ok: false, error: 'none' });
+  let at = '';
+  try { at = Utilities.formatDate(new Date(r[1]), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'); } catch (err) {}
+  return out({ ok: true, name: String(r[2]), at: at, json: String(r[14]) });
+}
+
+function viewKey_() {
+  const props = PropertiesService.getScriptProperties();
+  let k = props.getProperty('VIEW_KEY');
+  if (!k) { k = Utilities.getUuid().replace(/-/g, ''); props.setProperty('VIEW_KEY', k); }
+  return k;
+}
+
+function setViewLink_(sh, rowNo, sid) {
+  const url = PAGE + '#view=' + encodeURIComponent(sid) + '&key=' + viewKey_();
+  sh.getRange(rowNo, VIEW_COL).setRichTextValue(
+    SpreadsheetApp.newRichTextValue().setText('웹페이지로 보기').setLinkUrl(url).build());
+}
+
+/* 머리글에 '웹페이지로 보기' 칸을 붙이고, 링크가 없는 줄을 채운다 */
+function upgrade_() {
+  const sh = getSheet_();
+  const head = sh.getRange(1, VIEW_COL);
+  if (head.getValue() !== HEAD[VIEW_COL - 1]) head.setValue(HEAD[VIEW_COL - 1]).setFontWeight('bold').setBackground('#e8edf7');
+  const last = sh.getLastRow();
+  if (last < 2) return;
+  const ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  const links = sh.getRange(2, VIEW_COL, last - 1, 1).getValues();
+  ids.forEach((x, i) => { if (x[0] && !links[i][0]) setViewLink_(sh, i + 2, x[0]); });
 }
 
 function doPost(e) {
@@ -35,6 +79,7 @@ function doPost(e) {
     const safe = row.map(v => (typeof v === 'string' && /^[=+\-@]/.test(v)) ? "'" + v : v);
     if (rowNo) sh.getRange(rowNo, 1, 1, safe.length).setValues([safe]);
     else sh.appendRow(safe);
+    try { setViewLink_(sh, rowNo || sh.getLastRow(), d.sid); } catch (err) {}
     return ContentService.createTextOutput('ok');
   } finally {
     lock.releaseLock();
@@ -46,7 +91,7 @@ function getSheet_() {
   let sh = ss.getSheetByName(SHEET);
   if (!sh) {
     sh = ss.insertSheet(SHEET, 0);
-    sh.appendRow(HEAD);
+    sh.appendRow(HEAD);  // HEAD에 '웹페이지로 보기'까지 들어 있다
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, HEAD.length).setFontWeight('bold').setBackground('#e8edf7');
   }
