@@ -133,13 +133,13 @@ function saveDoc_(d, oldUrl) {
   return doc.getUrl();
 }
 
-/* 교육생별 웹페이지 파일: 교육생 페이지(PAGE)에 제출 내용을 품게 해서 드라이브 폴더에 .html로 둔다.
-   내려받아 더블클릭하면 인터넷 없이도 교육생이 본 화면 그대로 열린다 (읽기 전용) */
+/* 교육생별 웹페이지 파일: 교육생 페이지에 제출 내용을 품게 해서 드라이브 폴더에 .html로 둔다.
+   내려받아 더블클릭하면 인터넷 없이도 교육생이 본 화면 그대로 열린다 (읽기 전용).
+   틀은 이 프로젝트의 page.html (= GitHub future-note의 index.html 사본). 교육생 페이지를 고치면 page.html도 같이 바꾼다 */
 let TPL_ = null;
 function template_() {
   if (TPL_ === null) {
-    const r = UrlFetchApp.fetch(PAGE + '?v=' + Date.now());
-    TPL_ = r.getContentText('UTF-8');
+    TPL_ = HtmlService.createHtmlOutputFromFile('page').getContent();
     if (TPL_.indexOf('FN_SNAPSHOT') < 0) throw new Error('교육생 페이지가 보관본을 지원하지 않습니다');
   }
   return TPL_;
