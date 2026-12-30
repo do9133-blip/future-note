@@ -365,7 +365,10 @@ try{ const raw=localStorage.getItem(KEY); state=raw?merge(blank(),JSON.parse(raw
    이 브라우저에 저장된 내용은 건드리지 않는다. */
 const VIEW_SS='future-note-view';
 let VIEW=null;
-{ const vm=location.hash.match(/^#view=([\w-]+)&key=([\w-]+)/);
+/* 보관용 html: 드라이브에 저장되는 교육생별 파일은 window.FN_SNAPSHOT에 제출 내용을 품고 있어 인터넷 없이도 이 화면으로 열린다 */
+const SNAP=window.FN_SNAPSHOT||null;
+if(SNAP) VIEW={snap:true};
+else { const vm=location.hash.match(/^#view=([\w-]+)&key=([\w-]+)/);
   if(vm){ VIEW={sid:vm[1],key:vm[2]}; try{ sessionStorage.setItem(VIEW_SS,JSON.stringify(VIEW)); }catch(e){} history.replaceState(null,'',location.pathname+location.search+'#preview'); }
   else{ try{ VIEW=JSON.parse(sessionStorage.getItem(VIEW_SS)||'null'); }catch(e){} } }
 if(VIEW) state=blank();
@@ -599,6 +602,13 @@ function lockView(){ if(!VIEW) return;
 renderAll();
 if(VIEW){
   document.body.classList.add('viewing'); $('#viewbar').hidden=false; $('#saved').textContent='운영자 보기 · 읽기 전용'; lockView();
+  if(VIEW.snap){
+    $('#btn-view-end').textContent='인쇄·PDF';
+    $('#btn-view-end').addEventListener('click',()=>window.print());
+    try{ state=merge(blank(),JSON.parse(SNAP.json)); state.isExample=false; renderAll(); lockView();
+      $('#view-msg').innerHTML=`<b>보관본 · 읽기 전용</b> ${esc(SNAP.name)} · 최종 제출 ${esc(SNAP.at)}`; }
+    catch(err){ $('#view-msg').textContent='보관된 내용을 읽지 못했습니다.'; }
+  } else {
   $('#btn-view-end').addEventListener('click',()=>{ try{ sessionStorage.removeItem(VIEW_SS); }catch(e){} history.replaceState(null,'',location.pathname+location.search+'#mandalart'); location.reload(); });
   fetch(SUBMIT_URL+'?view='+encodeURIComponent(VIEW.sid)+'&key='+encodeURIComponent(VIEW.key))
     .then(r=>r.json()).then(d=>{
@@ -606,6 +616,7 @@ if(VIEW){
       state=merge(blank(),JSON.parse(d.json)); state.isExample=false; renderAll(); lockView();
       $('#view-msg').innerHTML=`<b>운영자 보기 · 읽기 전용</b> ${esc(d.name)} · 최종 제출 ${esc(d.at)}. 여기서 고쳐도 저장되지 않습니다.`;
     }).catch(err=>{ $('#view-msg').textContent=err.message==='key'?'보기 열쇠가 맞지 않습니다. 시트의 "웹페이지로 보기" 링크로 다시 여세요.':err.message==='none'?'이 제출을 시트에서 찾지 못했습니다. 줄이 지워졌는지 확인하세요.':'제출 내용을 불러오지 못했습니다. 인터넷 연결을 확인하고 시트의 링크로 다시 여세요.'; });
+  }
 }
 })();
 </script>

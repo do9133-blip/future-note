@@ -3,8 +3,9 @@ const SHEET = '제출';
 const FOLDER = '미래설계노트 제출';
 const PAGE = 'https://do9133-blip.github.io/future-note/';
 const VIEW_COL = 16;
+const HTML_COL = 17;
 const HEAD = ['제출ID','최종 제출','이름','과정·기수','희망 직무','이메일','깃허브·블로그','핵심 목표','세부 목표',
-  '만다라트 채운 칸(73칸 중)','프로젝트 수','제출 횟수','결과물 문서','포트폴리오 전문','원본(JSON)','웹페이지로 보기'];
+  '만다라트 채운 칸(73칸 중)','프로젝트 수','제출 횟수','결과물 문서','포트폴리오 전문','원본(JSON)','웹페이지로 보기','웹페이지 파일'];
 const HUE = [214,162,34,276,352,98,190,318];
 const POS = [0,1,2,3,5,6,7,8];
 
@@ -48,11 +49,13 @@ function setViewLink_(sh, rowNo, sid) {
     SpreadsheetApp.newRichTextValue().setText('웹페이지로 보기').setLinkUrl(url).build());
 }
 
-/* 머리글에 '웹페이지로 보기' 칸을 붙이고, 링크가 없는 줄을 채운다 */
+/* 머리글에 '웹페이지로 보기'·'웹페이지 파일' 칸을 붙이고, 링크가 없는 줄을 채운다 */
 function upgrade_() {
   const sh = getSheet_();
-  const head = sh.getRange(1, VIEW_COL);
-  if (head.getValue() !== HEAD[VIEW_COL - 1]) head.setValue(HEAD[VIEW_COL - 1]).setFontWeight('bold').setBackground('#e8edf7');
+  [VIEW_COL, HTML_COL].forEach(c => {
+    const head = sh.getRange(1, c);
+    if (head.getValue() !== HEAD[c - 1]) head.setValue(HEAD[c - 1]).setFontWeight('bold').setBackground('#e8edf7');
+  });
   const last = sh.getLastRow();
   if (last < 2) return;
   const ids = sh.getRange(2, 1, last - 1, 1).getValues();
@@ -79,7 +82,12 @@ function doPost(e) {
     const safe = row.map(v => (typeof v === 'string' && /^[=+\-@]/.test(v)) ? "'" + v : v);
     if (rowNo) sh.getRange(rowNo, 1, 1, safe.length).setValues([safe]);
     else sh.appendRow(safe);
-    try { setViewLink_(sh, rowNo || sh.getLastRow(), d.sid); } catch (err) {}
+    const at = rowNo || sh.getLastRow();
+    try { setViewLink_(sh, at, d.sid); } catch (err) {}
+    try {
+      const oldHtml = String(sh.getRange(at, HTML_COL).getValue() || '');
+      sh.getRange(at, HTML_COL).setValue(saveHtml_(d.sid, d.json, new Date(), oldHtml));
+    } catch (err) { sh.getRange(at, HTML_COL).setValue('웹페이지 파일 만들기 실패: ' + err.message); }
     return ContentService.createTextOutput('ok');
   } finally {
     lock.releaseLock();
@@ -123,6 +131,57 @@ function saveDoc_(d, oldUrl) {
   build_(doc.getBody(), s);
   doc.saveAndClose();
   return doc.getUrl();
+}
+
+/* 교육생별 웹페이지 파일: 교육생 페이지(PAGE)에 제출 내용을 품게 해서 드라이브 폴더에 .html로 둔다.
+   내려받아 더블클릭하면 인터넷 없이도 교육생이 본 화면 그대로 열린다 (읽기 전용) */
+let TPL_ = null;
+function template_() {
+  if (TPL_ === null) {
+    const r = UrlFetchApp.fetch(PAGE + '?v=' + Date.now());
+    TPL_ = r.getContentText('UTF-8');
+    if (TPL_.indexOf('FN_SNAPSHOT') < 0) throw new Error('교육생 페이지가 보관본을 지원하지 않습니다');
+  }
+  return TPL_;
+}
+
+function saveHtml_(sid, json, when, oldUrl) {
+  const s = JSON.parse(json);
+  const name = String(s.pf.name || '이름없음').trim().replace(/[\\\/:*?"<>|]/g, '');
+  const at = Utilities.formatDate(new Date(when), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
+  const snap = JSON.stringify({ sid: sid, name: name, at: at, json: json })
+    .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const tpl = template_();
+  const i = tpl.indexOf('<script>');
+  const html = tpl.slice(0, i) + '<script>window.FN_SNAPSHOT=' + snap + ';</script>\n' + tpl.slice(i);
+  let f = null;
+  const m = /\/d\/([\w-]{20,})/.exec(oldUrl);
+  if (m) { try { f = DriveApp.getFileById(m[1]); if (f.isTrashed()) f = null; } catch (e) { f = null; } }
+  if (f) {
+    const d = f.getName().match(/^\d{4}-\d{2}-\d{2}/);
+    f.setContent(html);
+    f.setName((d ? d[0] : at.slice(0, 10)) + '-미래설계노트-' + name + '.html');
+  } else {
+    f = getFolder_().createFile(at.slice(0, 10) + '-미래설계노트-' + name + '.html', html, MimeType.HTML);
+  }
+  return f.getUrl();
+}
+
+/* 이미 제출된 줄의 웹페이지 파일을 한 번에 만든다 (편집기에서 이 함수를 골라 실행). 있던 파일은 새 내용으로 바꾼다 */
+function makeAllHtml() {
+  upgrade_();
+  const sh = getSheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return '제출 없음';
+  const rows = sh.getRange(2, 1, last - 1, HTML_COL).getValues();
+  let n = 0;
+  rows.forEach((r, i) => {
+    if (!r[0] || !r[14]) return;
+    try { sh.getRange(i + 2, HTML_COL).setValue(saveHtml_(r[0], String(r[14]), r[1], String(r[HTML_COL - 1] || ''))); n++; }
+    catch (err) { sh.getRange(i + 2, HTML_COL).setValue('웹페이지 파일 만들기 실패: ' + err.message); }
+  });
+  Logger.log(n + '개 만듦');
+  return n + '개 만듦';
 }
 
 function hsl_(h, s, l) {
