@@ -174,13 +174,13 @@ function makeAllHtml() {
   const last = sh.getLastRow();
   if (last < 2) return '제출 없음';
   const rows = sh.getRange(2, 1, last - 1, HTML_COL).getValues();
-  let n = 0;
+  let n = 0, bad = 0;
   rows.forEach((r, i) => {
     if (!r[0] || !r[14]) return;
     try { sh.getRange(i + 2, HTML_COL).setValue(saveHtml_(r[0], String(r[14]), r[1], String(r[HTML_COL - 1] || ''))); n++; }
-    catch (err) { sh.getRange(i + 2, HTML_COL).setValue('웹페이지 파일 만들기 실패: ' + err.message); }
+    catch (err) { bad++; Logger.log((i + 2) + '행 실패: ' + err.message); sh.getRange(i + 2, HTML_COL).setValue('웹페이지 파일 만들기 실패: ' + err.message); }
   });
-  Logger.log(n + '개 만듦');
+  Logger.log('전체 ' + rows.length + '줄, ' + n + '개 만듦, ' + bad + '개 실패');
   return n + '개 만듦';
 }
 
